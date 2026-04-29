@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>화랑 배지 상점 키오스크</title>
+    <style>
+        :root { --main-orange: #ff8c00; --bg-color: #fff5e6; }
+        body { font-family: 'Malgun Gothic', sans-serif; background-color: var(--bg-color); padding: 20px; display: flex; flex-direction: column; align-items: center; }
+        .container { background: white; padding: 30px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); width: 95%; max-width: 1000px; border-top: 12px solid var(--main-orange); }
+        h1 { color: var(--main-orange); text-align: center; font-size: 2.2rem; margin-bottom: 30px; }
+        .hidden { display: none; }
+        
+        /* 입력 섹션 */
+        .input-group { background: #fffaf0; padding: 30px; border-radius: 15px; text-align: center; border: 2px dashed var(--main-orange); }
+        input { padding: 12px; border: 2px solid #ddd; border-radius: 8px; margin: 10px; font-size: 1.1rem; width: 220px; }
+        button { padding: 12px 25px; background-color: var(--main-orange); color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 1rem; transition: 0.3s; }
+        button:hover { background-color: #e67e00; transform: scale(1.05); }
+        .btn-reset { background-color: #ff4d4d; }
+
+        /* 메뉴판 그리드 */
+        .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 20px; margin-top: 25px; margin-bottom: 120px; }
+        .item-card { border: 1px solid #ffe0b3; padding: 15px; border-radius: 15px; text-align: center; cursor: pointer; transition: 0.2s; background: #fff; position: relative; }
+        .item-card:hover { border-color: var(--main-orange); box-shadow: 0 5px 15px rgba(255,140,0,0.2); }
+        .item-card img { width: 120px; height: 120px; object-fit: contain; margin-bottom: 10px; border-radius: 10px; }
+        .badge-tag { display: inline-block; background: var(--main-orange); color: white; padding: 2px 8px; border-radius: 10px; font-size: 0.85em; margin-top: 5px; }
+        .selected-count { position: absolute; top: -10px; right: -10px; background: #ff0000; color: white; border-radius: 50%; width: 30px; height: 30px; line-height: 30px; font-weight: bold; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
+
+        /* 하단 고정 상태바 */
+        .status-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 1000px; background: white; padding: 20px; border-top: 3px solid var(--main-orange); display: flex; justify-content: space-around; align-items: center; box-shadow: 0 -5px 20px rgba(0,0,0,0.1); z-index: 100; }
+        .status-info { font-size: 1.2rem; font-weight: bold; }
+
+        /* 정산 페이지 */
+        .final-report { text-align: left; }
+        .student-row { background: #f9f9f9; padding: 15px; border-radius: 10px; margin-bottom: 10px; border-left: 5px solid var(--main-orange); }
+        
+        @media print { .status-bar, button { display: none !important; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🦁 Nonsul Hwarang Store 🦁</h1>
+
+    <div id="step1" class="input-group">
+        <p style="font-size: 1.2rem; color: #555;">학생 정보를 입력하면 쇼핑이 시작됩니다!</p>
+        <input type="text" id="studentName" placeholder="아이 이름 입력">
+        <input type="number" id="totalBadges" placeholder="현재 배지 개수">
+        <br><br>
+        <button onclick="startShopping()">배지 상점 입장하기</button>
+    </div>
+
+    <div id="step2" class="hidden">
+        <h2 id="welcomeMsg" style="text-align:center; color: #333;"></h2>
+        <div class="item-grid" id="menuBoard"></div>
+        
+        <div class="status-bar">
+            <div class="status-info">
+                사용: <span id="usedBadges" style="color:red;">0</span> / 
+                남은 배지: <span id="remainBadges">0</span>
+            </div>
+            <div style="display: flex; gap: 10px;">
+                <button onclick="resetSelection()" class="btn-reset">다시 고르기</button>
+                <button onclick="saveAndNext()">다음 학생 혹은 마무리</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="step3" class="hidden">
+        <h2 style="text-align: center; border-bottom: 2px solid var(--main-orange); padding-bottom: 10px;">📋 오늘 상점 정산서</h2>
+        <div id="finalReport" class="final-report"></div>
+        <div style="text-align: center; margin-top: 30px; display: flex; justify-content: center; gap: 10px;">
+            <button onclick="showStep1()" style="background-color: #4CAF50;">+ 다음 학생 추가</button>
+            <button onclick="prepareModify()" style="background-color: #555;">✏️ 구매내역 수정</button>
+            <button onclick="window.print()" style="background-color: #2196F3;">🖨️ 인쇄/PDF 저장</button>
+        </div>
+    </div>
+
+    <div id="step4" class="hidden">
+        <h2 style="text-align: center;">수정할 학생을 선택하세요</h2>
+        <div id="modifyList" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px;"></div>
+        <br>
+        <button onclick="switchStep(3)" style="background-color: #555; width: 100%;">취소하고 돌아가기</button>
+    </div>
+</div>
+
+<script>
+    let studentsData = []; // 전체 누적 데이터
+    let current = { name: "", limit: 0, cart: {}, used: 0 };
+
+    // [이미지 수정 포인트] 이미지 주소를 바꾸거나 '1.jpg' 등으로 파일명을 넣으세요.
+    const productList = [
+        { id: 1, name: "스파이더 끈끈이", price: 1, img: "그림01.png" },
+        { id: 2, name: "컬러 탱탱볼", price: 1, img: "그림02.png" },
+        { id: 3, name: "동물 모찌", price: 1, img: "그림03.png" },
+        { id: 4, name: "캐릭터 머리끈", price: 1, img: "그림04.png" },
+        { id: 5, name: "하트집게", price: 2, img: "그림05.png" },
+        { id: 6, name: "날아라 똥새총", price: 2, img: "그림06.png" },
+        { id: 7, name: "포켓몬 15CM자", price: 2, img: "그림07.png" },
+        { id: 8, name: "시원한 부채", price: 2, img: "그림08.png" },
+        { id: 9, name: "라부부지욱", price: 3, img: "그림09.png" },
+        { id: 10, name: "포켓몬지우개", price: 3, img: "그림10.png" },
+        { id: 11, name: "보석십자수", price: 3, img: "그림11.png" },
+        { id: 12, name: "계란후라이찐득이", price: 3, img: "그림12.png" },
+        { id: 13, name: "가위바위보 게임기", price: 3, img: "그림13.png" },
+        { id: 14, name: "포켓몬카드", price: 4, img: "그림14.png" },
+        { id: 15, name: "화석캐기", price: 4, img: "그림15.png" },
+        { id: 16, name: "야광지우개", price: 4, img: "그림16.png" },
+        { id: 17, name: "랜덤 디저트 키링", price: 4, img: "그림17.png" },
+        { id: 18, name: "새총글라이더", price: 5, img: "그림18.png" },
+        { id: 19, name: "카피바라 파우치", price: 5, img: "그림19.png" },
+        { id: 20, name: "플러핑 키링", price: 5, img: "그림20.png" },
+        { id: 21, name: "당근피젯스피너", price: 5, img: "그림21.png" },
+        { id: 22, name: "⭐랜덤 박스⭐", price: 7, img: "그림22.jpg" }
+    ];
+
+    function startShopping() {
+        const n = document.getElementById('studentName').value;
+        const b = parseInt(document.getElementById('totalBadges').value);
+        if (!n || isNaN(b)) return alert("이름과 배지를 정확히 입력하세요!");
+
+        const existing = studentsData.find(s => s.name === n);
+        if (existing) {
+            current = JSON.parse(JSON.stringify(existing));
+        } else {
+            current = { name: n, limit: b, cart: {}, used: 0 };
+        }
+        
+        document.getElementById('welcomeMsg').innerHTML = `👤 <strong>${n}</strong> 어린이 <span style="font-size:0.8em;">(사용가능: ${b}개)</span>`;
+        renderProducts();
+        updateUI();
+        switchStep(2);
+    }
+
+    function renderProducts() {
+        const board = document.getElementById('menuBoard');
+        board.innerHTML = "";
+        productList.forEach(p => {
+            const count = current.cart[p.id] || 0;
+            const card = document.createElement('div');
+            card.className = 'item-card';
+            card.innerHTML = `
+                ${count > 0 ? `<div class="selected-count">${count}</div>` : ''}
+                <img src="${p.img}" onerror="this.src='https://via.placeholder.com/150?text=Image+Needed'">
+                <div><strong>${p.id}. ${p.name}</strong></div>
+                <div class="badge-tag">배지 ${p.price}개</div>
+            `;
+            card.onclick = () => {
+                current.cart[p.id] = (current.cart[p.id] || 0) + 1;
+                current.used += p.price;
+                renderProducts();
+                updateUI();
+            };
+            board.appendChild(card);
+        });
+    }
+
+    function updateUI() {
+        document.getElementById('usedBadges').innerText = current.used;
+        document.getElementById('remainBadges').innerText = current.limit - current.used;
+        document.getElementById('usedBadges').style.color = current.used > current.limit ? "red" : "green";
+    }
+
+    function resetSelection() {
+        current.cart = {};
+        current.used = 0;
+        renderProducts();
+        updateUI();
+    }
+
+    function saveAndNext() {
+        if (current.used > current.limit) {
+            alert("⚠️ 배지 개수를 초과했습니다! 처음부터 다시 골라주세요.");
+            resetSelection();
+            return;
+        }
+        const idx = studentsData.findIndex(s => s.name === current.name);
+        if (idx > -1) studentsData[idx] = JSON.parse(JSON.stringify(current));
+        else studentsData.push(JSON.parse(JSON.stringify(current)));
+
+        showFinalReport();
+        switchStep(3);
+    }
+
+    function showFinalReport() {
+        const report = document.getElementById('finalReport');
+        report.innerHTML = "";
+        studentsData.forEach(s => {
+            let items = [];
+            for (let id in s.cart) {
+                if (s.cart[id] > 0) items.push(`${id}(${s.cart[id]}개)`);
+            }
+            report.innerHTML += `
+                <div class="student-row">
+                    <strong>${s.name}</strong>: ${items.join(", ") || "구매 없음"} <br>
+                    <small>사용한 배지: ${s.used} | 남은 배지: ${s.limit - s.used}</small>
+                </div>
+            `;
+        });
+    }
+
+    function prepareModify() {
+        const mList = document.getElementById('modifyList');
+        mList.innerHTML = "";
+        studentsData.forEach(s => {
+            const btn = document.createElement('button');
+            btn.innerText = `✏️ ${s.name} 수정`;
+            btn.onclick = () => {
+                current = JSON.parse(JSON.stringify(s));
+                document.getElementById('studentName').value = current.name;
+                document.getElementById('totalBadges').value = current.limit;
+                startShopping();
+            };
+            mList.appendChild(btn);
+        });
+        switchStep(4);
+    }
+
+    function switchStep(n) {
+        for (let i = 1; i <= 4; i++) document.getElementById('step' + i).classList.add('hidden');
+        document.getElementById('step' + n).classList.remove('hidden');
+    }
+
+    function showStep1() {
+        document.getElementById('studentName').value = "";
+        document.getElementById('totalBadges').value = "";
+        switchStep(1);
+    }
+</script>
+
+</body>
+</html>
